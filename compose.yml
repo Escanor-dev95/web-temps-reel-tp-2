@@ -5,7 +5,7 @@ services:
     ports:
       - "3001:3001"
     environment:
-      - ADMIN_TOKEN=${ADMIN_TOKEN}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-change-me}
     restart: unless-stopped
 
   client:
