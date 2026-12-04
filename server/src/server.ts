@@ -9,7 +9,14 @@ import {
   setParticipantRoom,
 } from "./participants";
 import { getRoomPresence, ROOMS } from "./rooms";
-import { closePoll, getPollForRoom, getResults, openPoll } from "./polls";
+import {
+  closePoll,
+  getPollForRoom,
+  getResults,
+  hasVoted,
+  openPoll,
+  recordVote,
+} from "./polls";
 import type { Poll } from "./types";
 
 const app = express();
@@ -32,6 +39,22 @@ io.use((socket, next) => {
   }
   if (isPseudoTaken(pseudo)) {
     return next(new Error("Pseudo déjà pris"));
+  }
+  next();
+});
+
+type PollOpenRequest = { room: string; question: string; choices: string[] };
+type PollCloseRequest = { room: string };
+type PollActionResponse = { ok: true; poll: Poll } | { ok: false; reason: string };
+type PollVoteRequest = { choice: string };
+type PollVoteResponse = { ok: true } | { ok: false; reason: string };
+
+const admin = io.of("/admin");
+
+admin.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (token !== process.env.ADMIN_TOKEN) {
+    return next(new Error("unauthorized"));
   }
   next();
 });
@@ -60,6 +83,11 @@ io.on("connection", (socket) => {
       io.to(previousRoom).emit("room:participants", getRoomPresence(io, previousRoom));
     }
     io.to(room).emit("room:participants", getRoomPresence(io, room));
+
+    const poll = getPollForRoom(room);
+    if (poll?.open) {
+      socket.emit("poll:open", { poll, results: getResults(poll) });
+    }
   });
 
   socket.on("room:leave", () => {
@@ -72,6 +100,37 @@ io.on("connection", (socket) => {
     io.to(room).emit("room:participants", getRoomPresence(io, room));
   });
 
+  socket.on(
+    "poll:vote",
+    ({ choice }: PollVoteRequest, ack: (response: PollVoteResponse) => void) => {
+      const participant = getParticipant(socket.id);
+      const room = participant?.room;
+      if (!participant || !room) {
+        return ack({ ok: false, reason: "Participant hors de la salle" });
+      }
+
+      const poll = getPollForRoom(room);
+      if (!poll || !poll.open) {
+        return ack({ ok: false, reason: "Sondage clos" });
+      }
+
+      if (!poll.choices.includes(choice)) {
+        return ack({ ok: false, reason: "Choix inconnu" });
+      }
+
+      if (hasVoted(poll.id, participant.pseudo)) {
+        return ack({ ok: false, reason: "Vote déjà fait" });
+      }
+
+      recordVote({ pollId: poll.id, pseudo: participant.pseudo, choice });
+      ack({ ok: true });
+
+      const results = getResults(poll);
+      io.to(room).emit("poll:results", { poll, results });
+      admin.emit("poll:results", { poll, results });
+    },
+  );
+
   socket.on("disconnect", () => {
     const room = getParticipant(socket.id)?.room ?? null;
     removeParticipant(socket.id);
@@ -81,20 +140,6 @@ io.on("connection", (socket) => {
       io.to(room).emit("room:participants", getRoomPresence(io, room));
     }
   });
-});
-
-type PollOpenRequest = { room: string; question: string; choices: string[] };
-type PollCloseRequest = { room: string };
-type PollActionResponse = { ok: true; poll: Poll } | { ok: false; reason: string };
-
-const admin = io.of("/admin");
-
-admin.use((socket, next) => {
-  const token = socket.handshake.auth.token;
-  if (token !== process.env.ADMIN_TOKEN) {
-    return next(new Error("unauthorized"));
-  }
-  next();
 });
 
 admin.on("connection", (socket) => {

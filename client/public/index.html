@@ -22,6 +22,13 @@
     <p>Salle actuelle : <strong id="current-room">aucune</strong></p>
     <h3>Présents</h3>
     <ul id="presence"></ul>
+
+    <section id="poll" hidden>
+      <h3 id="poll-question"></h3>
+      <div id="poll-choices"></div>
+      <p id="poll-status"></p>
+      <ul id="poll-results"></ul>
+    </section>
   </section>
 
   <script src="http://localhost:3001/socket.io/socket.io.js"></script>
@@ -36,6 +43,43 @@
     const currentRoomEl = document.querySelector("#current-room");
     const presenceEl = document.querySelector("#presence");
     const leaveRoomButton = document.querySelector("#leave-room");
+    const pollSection = document.querySelector("#poll");
+    const pollQuestionEl = document.querySelector("#poll-question");
+    const pollChoicesEl = document.querySelector("#poll-choices");
+    const pollStatusEl = document.querySelector("#poll-status");
+    const pollResultsEl = document.querySelector("#poll-results");
+
+    function hidePoll() {
+      pollSection.hidden = true;
+      pollStatusEl.textContent = "";
+    }
+
+    function renderResults(results) {
+      pollResultsEl.replaceChildren(...Object.entries(results).map(([choice, count]) => {
+        const item = document.createElement("li");
+        item.textContent = `${choice} : ${count}`;
+        return item;
+      }));
+    }
+
+    function showPoll(socket, poll, results) {
+      pollQuestionEl.textContent = poll.question;
+      pollChoicesEl.replaceChildren(...poll.choices.map((choice) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = choice;
+        button.disabled = !poll.open;
+        button.addEventListener("click", () => {
+          socket.emit("poll:vote", { choice }, (res) => {
+            pollStatusEl.textContent = res.ok ? "Vote enregistré" : `Refusé : ${res.reason}`;
+          });
+        });
+        return button;
+      }));
+      if (!poll.open) pollStatusEl.textContent = "Sondage clos";
+      renderResults(results);
+      pollSection.hidden = false;
+    }
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -64,6 +108,7 @@
             socket.emit("room:join", room);
             currentRoomEl.textContent = room;
             presenceEl.replaceChildren();
+            hidePoll();
           });
           return button;
         }));
@@ -78,10 +123,15 @@
         }));
       });
 
+      socket.on("poll:open", ({ poll, results }) => showPoll(socket, poll, results));
+      socket.on("poll:close", ({ poll, results }) => showPoll(socket, poll, results));
+      socket.on("poll:results", ({ poll, results }) => showPoll(socket, poll, results));
+
       leaveRoomButton.addEventListener("click", () => {
         socket.emit("room:leave");
         currentRoomEl.textContent = "aucune";
         presenceEl.replaceChildren();
+        hidePoll();
       });
     });
   </script>

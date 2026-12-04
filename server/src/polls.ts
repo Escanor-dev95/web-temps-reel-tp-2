@@ -21,6 +21,14 @@ export function closePoll(room: string): Poll | undefined {
   return poll;
 }
 
+export function hasVoted(pollId: number, pseudo: string): boolean {
+  return votes.some((vote) => vote.pollId === pollId && vote.pseudo === pseudo);
+}
+
+export function recordVote(vote: Vote): void {
+  votes.push(vote);
+}
+
 export function getResults(poll: Poll): Record<string, number> {
   const results: Record<string, number> = {};
   for (const choice of poll.choices) results[choice] = 0;
