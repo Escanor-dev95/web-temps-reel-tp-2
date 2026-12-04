@@ -1,6 +1,7 @@
 services:
   server:
     build: ./server
+    container_name: sondage-serveur
     ports:
       - "3001:3001"
     environment:
@@ -9,6 +10,7 @@ services:
 
   client:
     build: ./client
+    container_name: sondage-client
     ports:
       - "3000:3000"
     depends_on:
