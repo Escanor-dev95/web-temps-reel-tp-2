@@ -9,6 +9,8 @@ import {
   setParticipantRoom,
 } from "./participants";
 import { getRoomPresence, ROOMS } from "./rooms";
+import { closePoll, getPollForRoom, getResults, openPoll } from "./polls";
+import type { Poll } from "./types";
 
 const app = express();
 app.use(cors());
@@ -79,4 +81,60 @@ io.on("connection", (socket) => {
       io.to(room).emit("room:participants", getRoomPresence(io, room));
     }
   });
+});
+
+type PollOpenRequest = { room: string; question: string; choices: string[] };
+type PollCloseRequest = { room: string };
+type PollActionResponse = { ok: true; poll: Poll } | { ok: false; reason: string };
+
+const admin = io.of("/admin");
+
+admin.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (token !== process.env.ADMIN_TOKEN) {
+    return next(new Error("unauthorized"));
+  }
+  next();
+});
+
+admin.on("connection", (socket) => {
+  socket.emit("rooms:list", ROOMS);
+
+  socket.on(
+    "poll:open",
+    ({ room, question, choices }: PollOpenRequest, ack: (response: PollActionResponse) => void) => {
+      if (!ROOMS.includes(room)) {
+        return ack({ ok: false, reason: "Salle inconnue" });
+      }
+      if (question.trim() === "") {
+        return ack({ ok: false, reason: "Question requise" });
+      }
+      if (choices.length < 2 || choices.length > 4) {
+        return ack({ ok: false, reason: "2 à 4 choix sont requis" });
+      }
+
+      const existing = getPollForRoom(room);
+      if (existing?.open) {
+        return ack({ ok: false, reason: "Un sondage est déjà ouvert dans cette salle" });
+      }
+
+      const poll = openPoll(room, question, choices);
+      ack({ ok: true, poll });
+      io.to(room).emit("poll:open", { poll, results: getResults(poll) });
+    },
+  );
+
+  socket.on(
+    "poll:close",
+    ({ room }: PollCloseRequest, ack: (response: PollActionResponse) => void) => {
+      const poll = getPollForRoom(room);
+      if (!poll || !poll.open) {
+        return ack({ ok: false, reason: "Aucun sondage ouvert dans cette salle" });
+      }
+
+      closePoll(room);
+      ack({ ok: true, poll });
+      io.to(room).emit("poll:close", { poll, results: getResults(poll) });
+    },
+  );
 });

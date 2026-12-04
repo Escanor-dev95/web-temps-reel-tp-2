@@ -4,15 +4,97 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sondage en direct — Animateur</title>
+  <style>
+    .room { border: 1px solid #ccc; margin: 1rem 0; padding: .5rem; }
+    .error { color: #a00; }
+  </style>
 </head>
 <body>
   <h1>Animateur</h1>
 
+  <form id="login">
+    <label>Token <input id="token" type="password" required /></label>
+    <button type="submit">Se connecter</button>
+  </form>
+  <p id="login-error" class="error"></p>
+
+  <section id="rooms" hidden></section>
+
   <script src="http://localhost:3001/socket.io/socket.io.js"></script>
   <script>
-    const socket = io("http://localhost:3001");
-    socket.on("connect", () => {
-      console.log("Connecté :", socket.id);
+    const SERVER_URL = "http://localhost:3001";
+    const loginForm = document.querySelector("#login");
+    const loginErrorEl = document.querySelector("#login-error");
+    const roomsSection = document.querySelector("#rooms");
+
+    function buildRoomCard(socket, room) {
+      const card = document.createElement("div");
+      card.className = "room";
+
+      const title = document.createElement("h2");
+      title.textContent = room;
+
+      const questionInput = document.createElement("input");
+      questionInput.placeholder = "Question";
+
+      const choiceInputs = [1, 2, 3, 4].map((n) => {
+        const input = document.createElement("input");
+        input.placeholder = `Choix ${n}`;
+        return input;
+      });
+
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.textContent = "Ouvrir le sondage";
+
+      const closeButton = document.createElement("button");
+      closeButton.type = "button";
+      closeButton.textContent = "Clore le sondage";
+
+      const statusEl = document.createElement("p");
+
+      openButton.addEventListener("click", () => {
+        const question = questionInput.value;
+        const choices = choiceInputs.map((i) => i.value).filter((v) => v.trim() !== "");
+        socket.emit("poll:open", { room, question, choices }, (res) => {
+          statusEl.textContent = res.ok
+            ? `Sondage ouvert : ${res.poll.question}`
+            : `Refusé : ${res.reason}`;
+        });
+      });
+
+      closeButton.addEventListener("click", () => {
+        socket.emit("poll:close", { room }, (res) => {
+          statusEl.textContent = res.ok
+            ? `Sondage clos : ${res.poll.question}`
+            : `Refusé : ${res.reason}`;
+        });
+      });
+
+      card.append(title, questionInput, ...choiceInputs, openButton, closeButton, statusEl);
+      return card;
+    }
+
+    loginForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      loginErrorEl.textContent = "";
+
+      const token = document.querySelector("#token").value;
+      const socket = io(`${SERVER_URL}/admin`, { auth: { token } });
+
+      socket.on("connect", () => {
+        loginForm.hidden = true;
+        roomsSection.hidden = false;
+      });
+
+      socket.on("connect_error", (err) => {
+        loginErrorEl.textContent = err.message;
+        socket.disconnect();
+      });
+
+      socket.on("rooms:list", (rooms) => {
+        roomsSection.replaceChildren(...rooms.map((room) => buildRoomCard(socket, room)));
+      });
     });
   </script>
 </body>
