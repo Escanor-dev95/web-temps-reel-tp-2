@@ -8,11 +8,81 @@
 <body>
   <h1>Participant</h1>
 
+  <form id="join">
+    <label>Pseudo <input id="pseudo" type="text" required /></label>
+    <button type="submit">Rejoindre</button>
+  </form>
+  <p id="error"></p>
+  <p id="connected" hidden>Connecté en tant que <strong id="connected-pseudo"></strong></p>
+
+  <section id="rooms" hidden>
+    <h2>Salles</h2>
+    <div id="room-buttons"></div>
+    <button id="leave-room" type="button">Quitter la salle</button>
+    <p>Salle actuelle : <strong id="current-room">aucune</strong></p>
+    <h3>Présents</h3>
+    <ul id="presence"></ul>
+  </section>
+
   <script src="http://localhost:3001/socket.io/socket.io.js"></script>
   <script>
-    const socket = io("http://localhost:3001");
-    socket.on("connect", () => {
-      console.log("Connecté :", socket.id);
+    const SERVER_URL = "http://localhost:3001";
+    const form = document.querySelector("#join");
+    const errorEl = document.querySelector("#error");
+    const connectedEl = document.querySelector("#connected");
+    const connectedPseudoEl = document.querySelector("#connected-pseudo");
+    const roomsSection = document.querySelector("#rooms");
+    const roomButtonsEl = document.querySelector("#room-buttons");
+    const currentRoomEl = document.querySelector("#current-room");
+    const presenceEl = document.querySelector("#presence");
+    const leaveRoomButton = document.querySelector("#leave-room");
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      errorEl.textContent = "";
+
+      const pseudo = document.querySelector("#pseudo").value;
+      const socket = io(SERVER_URL, { auth: { pseudo } });
+
+      socket.on("connect", () => {
+        form.hidden = true;
+        connectedPseudoEl.textContent = pseudo;
+        connectedEl.hidden = false;
+      });
+
+      socket.on("connect_error", (err) => {
+        errorEl.textContent = err.message;
+        socket.disconnect();
+      });
+
+      socket.on("rooms:list", (rooms) => {
+        roomButtonsEl.replaceChildren(...rooms.map((room) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = room;
+          button.addEventListener("click", () => {
+            socket.emit("room:join", room);
+            currentRoomEl.textContent = room;
+            presenceEl.replaceChildren();
+          });
+          return button;
+        }));
+        roomsSection.hidden = false;
+      });
+
+      socket.on("room:participants", (pseudos) => {
+        presenceEl.replaceChildren(...pseudos.map((p) => {
+          const item = document.createElement("li");
+          item.textContent = p;
+          return item;
+        }));
+      });
+
+      leaveRoomButton.addEventListener("click", () => {
+        socket.emit("room:leave");
+        currentRoomEl.textContent = "aucune";
+        presenceEl.replaceChildren();
+      });
     });
   </script>
 </body>
